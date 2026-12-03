@@ -24,6 +24,7 @@ in the database:
 
 """
 
+from django.conf import settings
 from django.core.validators import FileExtensionValidator
 import mimetypes
 from collections import namedtuple, OrderedDict
@@ -348,7 +349,7 @@ def release_document_directory_path(instance, filename):
     try:
         ext = (
             "."
-            + MIME_TO_IMAGE_EXTENSION[instance.release_document_mime_type.split(";")[0]]
+            + MIME_TO_DOC_EXTENSION[instance.release_document_mime_type.split(";")[0]]
         )
     except KeyError:
         logging.warning("unknown MIME type '%s'", instance.release_document_mime_type)
@@ -516,7 +517,7 @@ class Release(models.Model):
 
     def generate_json_dump(self):
         """(Re)generate the JSON dump for this release"""
-        temp_root = Path("/data/storage/tmp")
+        temp_root = Path(settings.MEDIA_ROOT) / "tmp"
         temp_root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=temp_root) as tempdir:
             temp_path = Path(tempdir)

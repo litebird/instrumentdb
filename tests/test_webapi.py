@@ -121,7 +121,7 @@ def create_release_spec(client, tag, comment="", data_files=[]):
     from io import StringIO
 
     release_document = StringIO("Contents of the release document")
-    release_document.name = "reldoc.txt"
+    release_document.name = "reldoc.pdf"
 
     response = client.post(
         url,
@@ -129,7 +129,7 @@ def create_release_spec(client, tag, comment="", data_files=[]):
             "tag": tag,
             "comment": comment,
             "data_files": data_files,
-            "release_document_mime_type": "text/plain",
+            "release_document_mime_type": "application/pdf",
             "release_document": release_document,
         },
     )
@@ -434,7 +434,7 @@ class ReleaseTests(APITestCase):
         json = response.json()
         self.assertEqual(json["tag"], "v1.0")
         self.assertEqual(len(json["data_files"]), 1)
-        self.assertEqual(json["release_document_mime_type"], "text/plain")
+        self.assertEqual(json["release_document_mime_type"], "application/pdf")
         self.assertTrue(json["release_document"] is not None)
 
         # Try to access the data file through the release tag
