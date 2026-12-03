@@ -80,7 +80,7 @@ schema_view = get_schema_view(
 urlpatterns = [
     path("", ReleaseListView.as_view(), name="release-list-view"),
     path("api/", include(router.urls)),
-    path("admin/", admin.site.urls),
+    path("IVzE3dy68W7P*@/", admin.site.urls),
     path("api-auth/", include("rest_framework.urls", namespace="rest_framework")),
     path("browse/data_files/<pk>/", DataFileView.as_view(), name="data-file-view"),
     path(

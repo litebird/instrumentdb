@@ -257,24 +257,18 @@ class ReleaseDownloadView(LoginRequiredMixin, View):
         )
         return resp
 
-
 class TarballDownloadView(LoginRequiredMixin, View):
     def get(self, request, pk):
-        "Allow the user to download a release tarball"
+        release = get_object_or_404(Release, pk=pk)
+        tarball = release.tarball
+        tarball.open("rb")
 
-        cur_object = get_object_or_404(Release, pk=pk)
-        file_data = cur_object.tarball
-        file_data.open()
-        data = file_data.read()
-        resp = HttpResponse(
-            data,
-            content_type="application/json",
+        return FileResponse(
+            tarball,
+            as_attachment=True,
+            filename=f"{release.tag}.tar.gz",
+            content_type="application/gzip",
         )
-        resp["Content-Disposition"] = 'attachment; filename="{0}.tar.gz"'.format(
-            cur_object.tag,
-        )
-        return resp
-
 
 ################################################################################
 # REST API
@@ -446,7 +440,7 @@ class ReleaseViewSet(viewsets.ModelViewSet):
             return [permissions.IsAdminUser()]
         return [permissions.IsAuthenticated()]
 
-    lookup_value_regex = "[\\w.]+"
+    lookup_value_regex = r"[\w.-]+"
     queryset = Release.objects.all()
     serializer_class = ReleaseSerializer
 
@@ -634,45 +628,50 @@ def login_request(request):
         status=HTTP_200_OK,
     )
 
-
 @login_required
 def focal_plane_ui_view(request):
-
-    metadatas = DataFile.objects.filter(name="detector_info").values_list(
-        "metadata", flat=True
+    detector_files = (
+        DataFile.objects.filter(name="detector_info")
+        .prefetch_related("release_tags")
     )
-    uuids = DataFile.objects.filter(name="detector_info").values_list("uuid", flat=True)
-    uuids = np.array([str(uuid) for uuid in uuids])
+
+    uuids = []
     pointing_u_v_list = []
     channel = []
     pol = []
-    ss = [150, 130, 85, 70, 40, 30]
     sizes = []
-    for metadata_str in metadatas:
-        metadata_dict = json.loads(metadata_str)
-        pointing_u_v = metadata_dict["pointing_u_v"]
-        pointing_u_v_list.append(pointing_u_v)
-        channel.append(metadata_dict["channel"])
+
+    ss = [150, 130, 85, 70, 40, 30]
+
+    for data_file in detector_files:
+        uuids.append(str(data_file.uuid))
+
+        metadata_dict = json.loads(data_file.metadata or "{}")
+        pointing_u_v_list.append(metadata_dict["pointing_u_v"])
+
+        detector_channel = metadata_dict["channel"]
+        channel.append(detector_channel)
         pol.append(int(np.rad2deg(metadata_dict["pol_angle_rad"])))
-        if metadata_dict["channel"][:2] == "L1":
+
+        if detector_channel[:2] == "L1":
             sizes.append(1000 / ss[5])
-        elif metadata_dict["channel"][:2] == "L2":
+        elif detector_channel[:2] == "L2":
             sizes.append(1000 / ss[4])
-        elif metadata_dict["channel"][:2] == "M1":
+        elif detector_channel[:2] == "M1":
             sizes.append(1000 / ss[3])
-        elif metadata_dict["channel"][:2] == "M2":
+        elif detector_channel[:2] == "M2":
             sizes.append(1000 / ss[2])
-        elif metadata_dict["channel"][:2] == "H1":
+        elif detector_channel[:2] == "H1":
             sizes.append(1000 / ss[1])
-        elif metadata_dict["channel"][:2] == "H2":
+        elif detector_channel[:2] == "H2":
             sizes.append(1000 / ss[0])
 
     pol = np.array(pol)
     sizes = np.array(sizes)
     channel = np.array(channel)
+
     x_values = np.array([point[0] for point in pointing_u_v_list])
     y_values = np.array([point[1] for point in pointing_u_v_list])
-
     coords = np.column_stack((x_values, y_values))
 
     unique_coords, unique_indices, inverse_indices = np.unique(
@@ -682,49 +681,63 @@ def focal_plane_ui_view(request):
     coord_to_indices = {}
     for idx, coord_idx in enumerate(inverse_indices):
         coord_tuple = tuple(unique_coords[coord_idx])
-        if coord_tuple not in coord_to_indices:
-            coord_to_indices[coord_tuple] = []
-        coord_to_indices[coord_tuple].append(idx)
-
-    x_unique = unique_coords[:, 0]
-    y_unique = unique_coords[:, 1]
+        coord_to_indices.setdefault(coord_tuple, []).append(idx)
 
     uuids_unique = np.empty(len(unique_coords), dtype=object)
     for i, coord in enumerate(unique_coords):
-        coord_tuple = tuple(coord)
-        indices = coord_to_indices[coord_tuple]
-        uuids_unique[i] = uuids[indices]
+        indices = coord_to_indices[tuple(coord)]
+        uuids_unique[i] = [uuids[idx] for idx in indices]
 
-    uuids_list = [list(uuid_array) for uuid_array in uuids_unique]
+    # Find releases associated with these detector files.
+    release_tags = {
+        release.tag
+        for data_file in detector_files
+        for release in data_file.release_tags.all()
+    }
+    releases = Release.objects.filter(tag__in=release_tags).order_by("rel_date", "tag")
 
     context = {
-        "x_values": json.dumps(x_unique.tolist()),
-        "y_values": json.dumps(y_unique.tolist()),
-        "uuids": json.dumps(uuids_list),
+        "x_values": json.dumps(unique_coords[:, 0].tolist()),
+        "y_values": json.dumps(unique_coords[:, 1].tolist()),
+        "uuids": json.dumps(uuids_unique.tolist()),
         "channel": json.dumps(channel[unique_indices].tolist()),
         "pol": json.dumps(pol[unique_indices].tolist()),
         "size": json.dumps(sizes[unique_indices].tolist()),
+        "releases": releases,
     }
 
     return render(request, "browse/focalplane_ui.html", context)
-
 
 @login_required
 def handle_plot_click(request):
     try:
         uuid_string = request.GET.get("uuid")
+        release_tag = request.GET.get("release")
 
         if not uuid_string:
-            return JsonResponse({"error": "uuid parameter is required"}, status=400)
+            return JsonResponse(
+                {"error": "uuid parameter is required"},
+                status=400,
+            )
 
-        uuids = [u.strip() for u in uuid_string.split(",")]
+        if not release_tag:
+            return JsonResponse(
+                {"error": "release parameter is required"},
+                status=400,
+            )
 
-        data_queryset = DataFile.objects.filter(uuid__in=uuids).values(
-            "uuid", "metadata"
-        )
+        uuids = [u.strip() for u in uuid_string.split(",") if u.strip()]
+
+        data_queryset = DataFile.objects.filter(
+            uuid__in=uuids,
+            release_tags__tag=release_tag,
+        ).values("uuid", "metadata").distinct()
 
         if not data_queryset.exists():
-            return JsonResponse({"error": "No data found for these uuids"}, status=404)
+            return JsonResponse(
+                {"error": "No data found for these uuids in this release"},
+                status=404,
+            )
 
         result = {}
         for item in data_queryset:
@@ -739,23 +752,29 @@ def handle_plot_click(request):
         return JsonResponse(result)
 
     except Exception as e:
-        logger.error(f"Error in handle_plot_click: {str(e)}")
+        logger.error("Error in handle_plot_click: %s", str(e))
         return JsonResponse({"error": str(e)}, status=500)
-
 
 @login_required
 def get_full_path(request):
-    try:
-        uuid_string = request.GET.get("uuid")
+    uuid_string = request.GET.get("uuid")
+    release_tag = request.GET.get("release")
 
-        if not uuid_string:
-            return JsonResponse({"error": "uuid parameter is required"}, status=400)
+    if not uuid_string or not release_tag:
+        return JsonResponse(
+            {"error": "uuid and release are required"},
+            status=400,
+        )
 
-        obj = DataFile.objects.filter(uuid=uuid_string)
-        print(obj[0])
+    data_file = DataFile.objects.filter(uuid=uuid_string).first()
+    if data_file is None:
+        return JsonResponse({"error": "Data file not found"}, status=404)
 
-        return JsonResponse(obj[0].full_path, safe=False)
+    if not data_file.release_tags.filter(tag=release_tag).exists():
+        return JsonResponse({"error": "Release not associated with this file"}, status=400)
 
-    except Exception as e:
-        logger.error(f"Error in get_full_path: {str(e)}")
-        return JsonResponse({"error": str(e)}, status=499)
+    return JsonResponse(
+        f"{data_file.full_path.rstrip('/')}/{release_tag}",
+        safe=False,
+    )
+

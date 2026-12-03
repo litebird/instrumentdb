@@ -31,11 +31,17 @@
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        Link
+                        Document
                     </a>
                     {% endif %}
                 </td>
-                <td>{{ obj.wiki }}</td>
+                <td>
+                    <a 
+                        href="{{ obj.wiki }}",
+                        target="_blank",
+                    >
+                        Wiki
+                </td>
                 <td>
                     <a
                         class="btn btn-primary"

@@ -6,8 +6,8 @@
 <h2>Log In</h2>
 
 <p>
-  After confirming your email, your account must still be approved by an
-  administrator before you can log in.
+  <b>Don't have an account yet?</b>
+  <a href="{% url 'account_signup' %}">Register here</a>.
 </p>
 
 <form method="post" action="{% url 'account_login' %}">
@@ -20,6 +20,5 @@
 
   <button type="submit">Log In</button>
 </form>
-
-{# Keep your existing password-reset and registration links here. #}
 {% endblock %}
+

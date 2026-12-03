@@ -5,6 +5,11 @@
 {% block body %}
 <h2>Create an account</h2>
 
+<p>
+  <b>Please Note:</b> After confirming your email, your account must still be approved by an
+  administrator before you can log in.
+</p>
+
 <form method="post" action="{% url 'account_signup' %}">
   {% csrf_token %}
   {{ form.as_p }}
