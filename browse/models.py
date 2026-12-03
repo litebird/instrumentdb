@@ -35,7 +35,6 @@ from django.core.files.base import ContentFile
 import re
 from tempfile import TemporaryDirectory
 import tarfile
-import os
 import uuid
 from typing import Optional
 
@@ -541,7 +540,7 @@ class Release(models.Model):
                     content=ContentFile(file_content),
                     save=False,
                 )
-        
+
         with TemporaryDirectory(dir=temp_root) as tempdir:
             temp_path = Path(tempdir) / str(self.tag)
 
@@ -570,7 +569,7 @@ class Release(models.Model):
                     content=File(archive_file),
                     save=False,
                 )
-        
+
         Release.objects.filter(pk=self.pk).update(json_file=self.json_file)
         Release.objects.filter(pk=self.pk).update(tarball=self.tarball)
 

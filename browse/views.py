@@ -257,6 +257,7 @@ class ReleaseDownloadView(LoginRequiredMixin, View):
         )
         return resp
 
+
 class TarballDownloadView(LoginRequiredMixin, View):
     def get(self, request, pk):
         release = get_object_or_404(Release, pk=pk)
@@ -269,6 +270,7 @@ class TarballDownloadView(LoginRequiredMixin, View):
             filename=f"{release.tag}.tar.gz",
             content_type="application/gzip",
         )
+
 
 ################################################################################
 # REST API
@@ -628,11 +630,11 @@ def login_request(request):
         status=HTTP_200_OK,
     )
 
+
 @login_required
 def focal_plane_ui_view(request):
-    detector_files = (
-        DataFile.objects.filter(name="detector_info")
-        .prefetch_related("release_tags")
+    detector_files = DataFile.objects.filter(name="detector_info").prefetch_related(
+        "release_tags"
     )
 
     uuids = []
@@ -708,6 +710,7 @@ def focal_plane_ui_view(request):
 
     return render(request, "browse/focalplane_ui.html", context)
 
+
 @login_required
 def handle_plot_click(request):
     try:
@@ -728,10 +731,14 @@ def handle_plot_click(request):
 
         uuids = [u.strip() for u in uuid_string.split(",") if u.strip()]
 
-        data_queryset = DataFile.objects.filter(
-            uuid__in=uuids,
-            release_tags__tag=release_tag,
-        ).values("uuid", "metadata").distinct()
+        data_queryset = (
+            DataFile.objects.filter(
+                uuid__in=uuids,
+                release_tags__tag=release_tag,
+            )
+            .values("uuid", "metadata")
+            .distinct()
+        )
 
         if not data_queryset.exists():
             return JsonResponse(
@@ -755,6 +762,7 @@ def handle_plot_click(request):
         logger.error("Error in handle_plot_click: %s", str(e))
         return JsonResponse({"error": str(e)}, status=500)
 
+
 @login_required
 def get_full_path(request):
     uuid_string = request.GET.get("uuid")
@@ -771,10 +779,11 @@ def get_full_path(request):
         return JsonResponse({"error": "Data file not found"}, status=404)
 
     if not data_file.release_tags.filter(tag=release_tag).exists():
-        return JsonResponse({"error": "Release not associated with this file"}, status=400)
+        return JsonResponse(
+            {"error": "Release not associated with this file"}, status=400
+        )
 
     return JsonResponse(
         f"{data_file.full_path.rstrip('/')}/{release_tag}",
         safe=False,
     )
-

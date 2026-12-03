@@ -9,4 +9,3 @@ class RestrictStaffToAdminMiddleware(MiddlewareMixin):
         if request.path.startswith(reverse("admin:index")):
             if not request.user.is_authenticated or not request.user.is_staff:
                 raise Http404
-
