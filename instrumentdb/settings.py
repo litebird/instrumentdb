@@ -29,6 +29,21 @@ env = Env(
     STORAGE_PATH=dict(cast=str, default="var"),
     DATABASE_URL=dict(cast=str, default=str(Path("var") / "instrumentdb.sqlite3")),
     CSRF_TRUSTED_ORIGINS=dict(cast=list, subcast=str),
+    POSTGRES_DB=dict(cast=str, default="instrumentdb"),
+    POSTGRES_USER=dict(cast=str, default="admin"),
+    POSTGRES_PASSWORD=dict(cast=str, default=""),
+    POSTGRES_HOST=dict(cast=str, default="127.0.0.1"),
+    POSTGRES_PORT=dict(cast=str, default="5432"),
+    EMAIL_HOST=dict(cast=str, default="smtp.gmail.com"),
+    EMAIL_PORT=dict(cast=int, default=587),
+    EMAIL_HOST_USER=dict(cast=str, default=""),
+    EMAIL_HOST_PASSWORD=dict(cast=str, default=""),
+    EMAIL_USE_TLS=dict(cast=bool, default=True),
+    EMAIL_USE_SSL=dict(cast=bool, default=False),
+    DEFAULT_FROM_EMAIL=dict(
+        cast=str,
+        default="LiteBIRD Instrument Model Database <no-reply@lbimodb.com>",
+    ),
 )
 env.read_envfile()
 
@@ -126,6 +141,7 @@ MIDDLEWARE = [
     "allauth.account.middleware.AccountMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.middleware.gzip.GZipMiddleware",
+    "instrumentdb.middleware.RestrictStaffToAdminMiddleware",
 ]
 
 ROOT_URLCONF = "instrumentdb.urls"
@@ -172,7 +188,27 @@ def django_sqlite(file_name):
     }
 
 
-DATABASES = {"default": env("DATABASE_URL", postprocessor=django_sqlite)}
+def django_postgresql(file_name):
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": env("POSTGRES_DB"),
+        "USER": env("POSTGRES_USER"),
+        "PASSWORD": env("POSTGRES_PASSWORD"),
+        "HOST": env("POSTGRES_HOST"),
+        "PORT": env("POSTGRES_PORT"),
+    }
+
+
+def django_database(file_name):
+    if file_name.startswith(("postgres://", "postgresql://")) or file_name.endswith(
+        ".postgresql"
+    ):
+        return django_postgresql(file_name)
+
+    return django_sqlite(file_name)
+
+
+DATABASES = {"default": env("DATABASE_URL", postprocessor=django_database)}
 
 
 # Password validation
@@ -194,14 +230,13 @@ ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 
 # SMTP settings for account registration and password reset
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = "127.0.0.1"
-EMAIL_PORT = 25
-EMAIL_HOST_USER = ""
-EMAIL_HOST_PASSWORD = ""
-EMAIL_USE_TLS = False
-EMAIL_USE_SSL = False
-DEFAULT_FROM_EMAIL = "LiteBIRD Instrument Model Database <no-reply@lbimodb.com>"
-
+EMAIL_HOST = env("EMAIL_HOST")
+EMAIL_PORT = env("EMAIL_PORT")
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+EMAIL_USE_TLS = env("EMAIL_USE_TLS")
+EMAIL_USE_SSL = env("EMAIL_USE_SSL")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
 
 # Internationalization
 # https://docs.djangoproject.com/en/3.0/topics/i18n/
@@ -230,7 +265,18 @@ ADMIN_MEDIA_PREFIX = "/static/admin/"
 TOKEN_EXPIRED_AFTER_MINUTES = 15
 
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
-SESSION_COOKIE_AGE = 3600  # (seconds) #86400 #1day
+SESSION_COOKIE_AGE = 15768001  # (seconds) #86400 #1day
+
+# Security
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = not DEBUG
+SECURE_HSTS_SECONDS = 3600 if not DEBUG else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_HSTS_PRELOAD = not DEBUG
+SECURE_BROWSER_XSS_FILTER = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
 
 # Other settings
 

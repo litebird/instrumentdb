@@ -1,5 +1,3 @@
-# -*- encoding: utf-8 -*-
-
 """Implementation of the fundamental concepts of an Instrument
  Model as database tables.
 
@@ -26,6 +24,8 @@ in the database:
 
 """
 
+from django.conf import settings
+from django.core.validators import FileExtensionValidator
 import mimetypes
 from collections import namedtuple, OrderedDict
 from dataclasses import dataclass
@@ -36,7 +36,6 @@ from django.core.files.base import ContentFile
 import re
 from tempfile import TemporaryDirectory
 import tarfile
-import os
 import uuid
 from typing import Optional
 
@@ -47,6 +46,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from mptt.models import MPTTModel, TreeForeignKey
+from django.core.files import File
 
 from instrumentdb import __version__
 
@@ -349,7 +349,7 @@ def release_document_directory_path(instance, filename):
     try:
         ext = (
             "."
-            + MIME_TO_IMAGE_EXTENSION[instance.release_document_mime_type.split(";")[0]]
+            + MIME_TO_DOC_EXTENSION[instance.release_document_mime_type.split(";")[0]]
         )
     except KeyError:
         logging.warning("unknown MIME type '%s'", instance.release_document_mime_type)
@@ -476,34 +476,40 @@ class Release(models.Model):
     release_document = models.FileField(
         "release document",
         null=True,
+        blank=True,
         upload_to=release_document_directory_path,
-        help_text="Document accompanying the release (optional)",
+        validators=[FileExtensionValidator(allowed_extensions=["pdf"])],
+        help_text="PDF document accompanying the release (optional)",
     )
 
     release_document_mime_type = models.CharField(
-        "MIME type of the specification document",
+        "MIME type of the release document",
         blank=True,
         null=True,
         max_length=256,
-        choices=[(x.mime_type, x.description) for x in DOCUMENT_FILE_TYPES],
-        default=DOCUMENT_FILE_TYPES[0].mime_type,
-        help_text="This specifies the MIME type of the downloadable copy "
-        + "of the release document",
+        choices=[("application/pdf", "PDF")],
+        default="application/pdf",
+        help_text="MIME type of the downloadable release document",
     )
 
     json_file = models.FileField(
         blank=True,
-        editable=False,
+        editable=True,
         upload_to="",
         help_text="A JSON dump of the release, ready to be downloaded",
     )
 
     tarball = models.FileField(
         blank=True,
-        editable=False,
+        editable=True,
         upload_to="",
         help_text="A tarball of the release, including full json file, \
         format specifications, and data files, ready to be downloaded",
+    )
+
+    wiki = models.URLField(
+        blank=True,
+        help_text="Link to the wiki page for this release",
     )
 
     def save(self, *args, **kwargs):
@@ -511,7 +517,9 @@ class Release(models.Model):
 
     def generate_json_dump(self):
         """(Re)generate the JSON dump for this release"""
-        with TemporaryDirectory() as tempdir:
+        temp_root = Path(settings.MEDIA_ROOT) / "tmp"
+        temp_root.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=temp_root) as tempdir:
             temp_path = Path(tempdir)
             json_file_path = dump_db_to_json(
                 ReleaseDumpConfiguration(
@@ -534,8 +542,9 @@ class Release(models.Model):
                     save=False,
                 )
 
-        with TemporaryDirectory() as tempdir:
+        with TemporaryDirectory(dir=temp_root) as tempdir:
             temp_path = Path(tempdir) / str(self.tag)
+
             dump_db_to_json(
                 ReleaseDumpConfiguration(
                     no_attachments=False,
@@ -549,17 +558,16 @@ class Release(models.Model):
                 release_tag=str(self.tag),
             )
 
-            with tarfile.open(f"{str(self.tag)}.tar", "w:gz") as tar:
-                for item in os.listdir(temp_path):
-                    item_path = os.path.join(temp_path, item)
-                    tar.add(item_path, arcname=item)
+            archive_path = Path(tempdir) / f"{self.tag}.tar.gz"
 
-            with open(f"{str(self.tag)}.tar", "rb") as f:
-                content = f.read()
-                self.tarball.delete(save=False)
+            with tarfile.open(archive_path, "w:gz", compresslevel=1) as tar:
+                for item_path in temp_path.iterdir():
+                    tar.add(item_path, arcname=item_path.name)
+
+            with archive_path.open("rb") as archive_file:
                 self.tarball.save(
                     name=f"schema_{self.tag}.tar.gz",
-                    content=ContentFile(content),
+                    content=File(archive_file),
                     save=False,
                 )
 
@@ -1007,10 +1015,10 @@ def update_release_tarball(force: bool = False):
                 release_tag=str(cur_release.tag),
             )
 
-            with open(str(tarball_path), "rb") as tarball_file:
-                file_content = tarball_file.read()
-                cur_release.tarball.delete(save=False)
-                cur_release.tarball.save(
-                    ContentFile(file_content),
-                    save=False,
-                )
+        with open(str(tarball_path), "rb") as tarball_file:
+            file_content = tarball_file
+            cur_release.tarball.delete(save=False)
+            cur_release.tarball.save(
+                ContentFile(file_content),
+                save=False,
+            )

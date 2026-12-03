@@ -56,7 +56,7 @@
   .blog-card {
     display: flex;
     flex-direction: column;
-    min-height: 250px;
+    min-height: 100px;
     padding: 1.5rem;
     border: 1px solid var(--blog-line);
     border-radius: 1rem;
@@ -100,6 +100,7 @@
     padding-top: 1rem;
     color: var(--blog-accent);
     font-weight: 700;
+    font-size: 1.0rem;
     text-decoration: none;
   }
 
@@ -131,11 +132,6 @@
           <h2>
             <a href="{{ post.get_absolute_url }}">{{ post.title }}</a>
           </h2>
-
-          <div class="blog-card-excerpt">
-            {{ post.body|truncatewords:35|markdownify }}
-          </div>
-
           <a class="blog-card-link" href="{{ post.get_absolute_url }}">
             Read post &rarr;
           </a>

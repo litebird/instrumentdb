@@ -1,199 +1,275 @@
-{% extends "browse/base_generic.html" %} {% block title %}Focal Plane
-UI{%endblock %} {% block body %}
-<!--<h1>Focal Plane UI</h1>
-<p>This page displays a LiteBIRD Focal Plane interactive visualization tool.</p>-->
+{% extends "browse/base_generic.html" %}
 
-<!-- Container for the two-column layout -->
-<div style="display: flex; width: 100%">
-    <!-- Left Column -->
-    <div
-        style="
-            flex: 1;
-            padding: 10px;
-            background-color: #f8f9fa;
-            border: 1px solid #dee2e6;
-        "
-    >
-        <!-- Container for the Plotly plot -->
-        <div id="myPlot" style="width: 150%; height: 500px"></div>
+{% block title %}Focal Plane UI{% endblock %}
 
-        <!-- Load Plotly.js from CDN -->
+{% block body %}
+<div style="display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 2fr); width: 100%;">
+    <div style="min-width: 0; box-sizing: border-box; padding: 10px; background-color: #f8f9fa; border: 1px solid #dee2e6;">
+        <div id="myPlot" style="width: 100%; height: 500px;"></div>
+
         <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
 
-        <!-- JavaScript to create the plot -->
         <script>
-                  document.addEventListener('DOMContentLoaded', function() {
-                  const xValues = {{ x_values|safe }};
-                  const yValues = {{ y_values|safe }};
-                  const uuids = {{ uuids|safe }};
-                  const channel = {{ channel|safe }};
-                  const size = {{ size|safe }};
-                  const pol = {{ pol|safe }};
-                  const colors = channel.map(val =>
-                      val.slice(0, 2) == "L1" ? 'blue' :
-                      val.slice(0, 2) == "L2" ? 'orange' :
-                      val.slice(0, 2) == "M1" ? 'red' :
-                      val.slice(0, 2) == "M2" ? 'black' :
-                      val.slice(0, 2) == "H1" ? 'purple' :
-                      val.slice(0, 2) == "H2" ? 'pink' :
-                      'gray'
-                  );
-                  const pols = pol.map(val =>
-                      val == 0 ? 'circle-cross':
-                      val == 90 ? 'circle-cross' :
-                      val == 45 ? 'circle-x' :
-                      val == 135 ? 'circle-x' :
-                      27
-                  );
+            document.addEventListener("DOMContentLoaded", function () {
+                const xValues = {{ x_values|safe }};
+                const yValues = {{ y_values|safe }};
+                const uuids = {{ uuids|safe }};
+                const channel = {{ channel|safe }};
+                const sizes = {{ size|safe }};
+                const pol = {{ pol|safe }};
 
+                const colors = channel.map(val =>
+                    val.slice(0, 2) === "L1" ? "blue" :
+                    val.slice(0, 2) === "L2" ? "orange" :
+                    val.slice(0, 2) === "M1" ? "red" :
+                    val.slice(0, 2) === "M2" ? "black" :
+                    val.slice(0, 2) === "H1" ? "purple" :
+                    val.slice(0, 2) === "H2" ? "pink" :
+                    "gray"
+                );
 
-                  const data = [
-                      {
-                      x: xValues,
-                      y: yValues,
-                      type: 'scatter',
-                      mode: 'markers',
-                      marker: { color: colors, symbol: pols, size: size},
-                      customdata: uuids
-                      }
-                  ];
-                  const layout = {
-                      xaxis: { title: 'X_sky' },
-                      yaxis: { title: 'Y_sky' },
-                      margin: { t: 8, b: 40, l: 40, r: 8 },
-                      autosize: true,
-                  };
+                const symbols = pol.map(val =>
+                    val === 0 || val === 90 ? "circle-cross" :
+                    val === 45 || val === 135 ? "circle-x" :
+                    "circle"
+                );
 
-                  const config = {
+                const data = [{
+                    x: xValues,
+                    y: yValues,
+                    type: "scatter",
+                    mode: "markers",
+                    marker: { color: colors, symbol: symbols, size: sizes },
+                    customdata: uuids
+                }];
 
+                const layout = {
+                    xaxis: { title: "X_sky" },
+                    yaxis: { title: "Y_sky" },
+                    margin: { t: 8, b: 40, l: 40, r: 8 },
+                    autosize: true
+                };
+
+                const config = {
                     doubleClickDelay: 0,
-                    responsive: false
-                  };
+                    responsive: true
+                };
 
-                  Plotly.newPlot('myPlot', data, layout, config)
+                Plotly.newPlot("myPlot", data, layout, config);
 
-                  const plotDiv = document.getElementById('myPlot');
+                const paramsElement = document.getElementById("params");
+                let selectedPixelUuid = null;
 
-                  plotDiv.on('plotly_click', function(data) {
-                      const point = data.points[0];
-                      if (point) {
-                          const this_uuid = point.customdata;
+                function loadDetectors() {
+                    const releaseSelect = document.getElementById("releaseSelect");
+                    const selectedRelease = releaseSelect ? releaseSelect.value : "";
+                    const detectorArea = document.getElementById("detectorArea");
 
-                          if (this_uuid) {
-                              const url = new URL("{% url 'handle-plot-click' %}", window.location.origin);
-                              url.searchParams.append('uuid', this_uuid);
+                    if (!selectedRelease) {
+                        if (detectorArea) {
+                            detectorArea.textContent = "Select a release to show detectors.";
+                        }
+                        return;
+                    }
 
-                              fetch(url, {
-                                  headers:{
-                                      'Accept': 'application/json',
-                                      'X-Requested-With': 'XMLHttpRequest',
-                                  },
-                              })
-                              .then(response => response.json())
-                              .then(responseData => {
-                                  const paramsElement = document.getElementById('params');
+                    const url = new URL(
+                        "{% url 'handle-plot-click' %}",
+                        window.location.origin
+                    );
+                    url.searchParams.set("uuid", selectedPixelUuid);
+                    url.searchParams.set("release", selectedRelease);
 
-                                  // Store data globally
-                                  window.detectorData = responseData;
+                    if (detectorArea) {
+                        detectorArea.textContent = "Loading detectors…";
+                    }
 
-                                  // Create release selector and buttons
-                                  let buttonsHTML = '<h3>Select a detector:</h3>';
-
-                                  // Add release selectbox with warning
-                                  buttonsHTML += '<div style="margin-bottom: 15px; padding: 12px; background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px;">';
-                                  buttonsHTML += '<label for="releaseSelect" style="margin-right: 10px; font-weight: bold;">Release (required to copy path):</label>';
-                                  buttonsHTML += '<select id="releaseSelect" style="padding: 6px 10px; border-radius: 4px; border: 1px solid #ccc;">';
-                                  buttonsHTML += '<option value="">-- Select a release --</option>';
-                                  buttonsHTML += '<option value="IMo_vPostKDP2">v2.1 (PostKDP2 Fixed Feb 2026)</option>';
-                                  buttonsHTML += '</select>';
-                                  buttonsHTML += '</div>';
-
-                                  buttonsHTML += '<div style="display: flex; gap: 10px; flex-wrap: wrap;">';
-
-                                  Object.keys(responseData).forEach(uuid => {
-                                      // Get the detector name from the metadata
-                                      const metadata = responseData[uuid];
-                                      const detectorName = metadata.name || metadata.detector || metadata.id || uuid.substring(0, 8);
-
-                                      buttonsHTML += `<div style="display: flex; gap: 5px; align-items: center;">
-                                          <button onclick="openDetectorInfo('${uuid}')" style="padding: 8px 12px; cursor: pointer; background-color: #007bff; color: white; border: none; border-radius: 4px;">
-                                              ${detectorName}
-                                          </button>
-                                          <button onclick="copyToClipboard('${uuid}')" style="padding: 8px 10px; cursor: pointer; background-color: #6c757d; color: white; border: none; border-radius: 4px; font-size: 14px;" title="Copy UUID">
-                                              📋
-                                          </button>
-                                      </div>`;
-                                  });
-
-
-                                  buttonsHTML += '</div>';
-                                  buttonsHTML += '<div id="dataDisplay" style="margin-top: 20px;"></div>';
-
-                                  paramsElement.innerHTML = buttonsHTML;
-                              })
-
-                              .catch(error => console.error('Error:', error))
-                          }
-                      }
-                  });
-
-
-
-                  });
-              function openDetectorInfo(uuid) {
-                const url = `http://157.136.252.254:24000/browse/data_files/${uuid}`;
-                window.open(url, '_blank');
-              }
-
-              function copyToClipboard(uuid) {
-                // Get the selected release
-                const releaseSelect = document.getElementById('releaseSelect');
-                const selectedRelease = releaseSelect ? releaseSelect.value : '';
-
-                // Check if a release is selected
-                if (!selectedRelease) {
-                    alert('⚠️ Please select a release before copying.');
-                    return;
+                    fetch(url, {
+                        headers: {
+                            "Accept": "application/json",
+                            "X-Requested-With": "XMLHttpRequest"
+                        }
+                    })
+                    .then(response => {
+                        if (!response.ok) {
+                            return response.json().then(data => {
+                                throw new Error(data.error || "Could not load detectors.");
+                            });
+                        }
+                        return response.json();
+                    })
+                    .then(responseData => {
+                        window.detectorData = responseData;
+                        renderDetectorButtons(responseData);
+                    })
+                    .catch(error => {
+                        const target = document.getElementById("detectorArea");
+                        if (target) {
+                            target.textContent = error.message;
+                        }
+                    });
                 }
 
-                const url = new URL("{% url 'get-full-path' %}", window.location.origin);
-                url.searchParams.append('uuid', uuid);
+                function renderDetectorButtons(responseData) {
+                    const target = window.currentDetectorArea || paramsElement;
+                    target.replaceChildren();
 
-                fetch(url, {
-                    headers:{
-                        'Accept': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                })
-                .then(response => response.json())
-                .then(responseData => {
-                  // Append release to the path
-                  const fullPath = `${responseData}/${selectedRelease}`;
+                    const heading = document.createElement("h3");
+                    heading.textContent = "Detectors in selected release:";
+                    target.appendChild(heading);
 
-                  navigator.clipboard.writeText(fullPath).then(() => {
-                      alert('Full path copied to clipboard!');
-                  }).catch(err => {
-                      console.error('Failed to copy:', err);
-                  });
-                })
+                    const buttonContainer = document.createElement("div");
+                    buttonContainer.style.cssText =
+                        "display:flex; gap:10px; flex-wrap:wrap;";
 
-                .catch(error => console.error('Error:', error))
-            }
+                    const detectorUuids = Object.keys(responseData);
+
+                    if (detectorUuids.length === 0) {
+                        target.append("No detectors found for this release.");
+                        return;
+                    }
+
+                    detectorUuids.forEach(uuid => {
+                        const metadata = responseData[uuid] || {};
+                        const detectorName =
+                            metadata.name ||
+                            metadata.detector ||
+                            metadata.id ||
+                            uuid.substring(0, 8);
+
+                        const detectorContainer = document.createElement("div");
+                        detectorContainer.style.cssText =
+                            "display:flex; gap:5px; align-items:center;";
+
+                        const infoButton = document.createElement("button");
+                        infoButton.textContent = detectorName;
+                        infoButton.style.cssText =
+                            "padding:8px 12px; cursor:pointer; background-color:#007bff; color:white; border:0; border-radius:4px;";
+                        infoButton.addEventListener("click", () => openDetectorInfo(uuid));
+
+                        const copyButton = document.createElement("button");
+                        copyButton.textContent = "📋";
+                        copyButton.title = "Copy UUID";
+                        copyButton.style.cssText =
+                            "padding:8px 10px; cursor:pointer; background-color:#6c757d; color:white; border:0; border-radius:4px; font-size:14px;";
+                        copyButton.addEventListener("click", () => copyToClipboard(uuid));
+
+                        detectorContainer.append(infoButton, copyButton);
+                        buttonContainer.appendChild(detectorContainer);
+                    });
+
+                    target.appendChild(buttonContainer);
+                }
+
+                document.getElementById("myPlot").on("plotly_click", function (event) {
+                    const point = event.points && event.points[0];
+                    if (!point || !point.customdata) return;
+
+                    selectedPixelUuid = point.customdata;
+                    paramsElement.replaceChildren();
+
+                    const releaseLabel = document.createElement("label");
+                    releaseLabel.htmlFor = "releaseSelect";
+                    releaseLabel.textContent = "Release (required): ";
+                    releaseLabel.style.fontWeight = "bold";
+
+                    const releaseSelect = document.createElement("select");
+                    releaseSelect.id = "releaseSelect";
+                    releaseSelect.style.cssText =
+                        "padding:6px 10px; border-radius:4px; border:1px solid #ccc;";
+
+                    const placeholder = document.createElement("option");
+                    placeholder.value = "";
+                    placeholder.textContent = "-- Select a release --";
+                    releaseSelect.appendChild(placeholder);
+
+                    {% for release in releases %}
+                    {
+                        const option = document.createElement("option");
+                        option.value = "{{ release.tag|escapejs }}";
+                        option.textContent = "{{ release.tag|escapejs }}";
+                        releaseSelect.appendChild(option);
+                    }
+                    {% endfor %}
+
+                    const selectorContainer = document.createElement("div");
+                    selectorContainer.style.cssText =
+                        "margin-bottom:15px; padding:12px; background-color:#fff3cd; border:1px solid #ffc107; border-radius:4px;";
+                    selectorContainer.append(releaseLabel, releaseSelect);
+
+                    const detectorArea = document.createElement("div");
+                    detectorArea.id = "detectorArea";
+                    detectorArea.textContent = "Select a release to show detectors.";
+
+                    paramsElement.append(selectorContainer, detectorArea);
+                    window.currentDetectorArea = detectorArea;
+
+                    releaseSelect.addEventListener("change", loadDetectors);
+                });
+
+                function openDetectorInfo(uuid) {
+                    const url = `http://lbimodb.ijclab.in2p3.fr/browse/data_files/${encodeURIComponent(uuid)}`;
+                    window.open(url, "_blank");
+                }
+
+		async function copyToClipboard(uuid) {
+		    const releaseSelect = document.getElementById("releaseSelect");
+		    const selectedRelease = releaseSelect ? releaseSelect.value : "";
+
+		    if (!selectedRelease) {
+        		alert("Please select a release first.");
+        		return;
+    		}
+
+    		const url = new URL(
+        		"{% url 'get-full-path' %}",
+        		window.location.origin
+    		);
+    		url.searchParams.set("uuid", uuid);
+
+    		try {
+        		const response = await fetch(url, {
+            		headers: {
+                		"Accept": "application/json",
+                		"X-Requested-With": "XMLHttpRequest"
+            		}
+        		});
+
+       			 if (!response.ok) {
+            			throw new Error(`Path request failed (${response.status}).`);
+       		 	}
+
+        			const responseData = await response.json();
+
+	       		 // Supports JsonResponse(path, safe=False) or {"path": "..."} /
+        			// {"full_path": "..."} responses.
+        			const filePath = typeof responseData === "string"
+            			? responseData
+            			: responseData.path || responseData.full_path;
+
+			if (!filePath) {
+    				throw new Error("The path endpoint did not return a path.");
+			}
+
+	        	const fullPath = `${filePath}/${selectedRelease}`;
+
+        		if (!navigator.clipboard || !window.isSecureContext) {
+            			throw new Error("Clipboard access requires HTTPS (or localhost).");
+        		}
+
+        		await navigator.clipboard.writeText(fullPath);
+        			alert("Full path copied to clipboard!");
+		} catch (error) {
+        		console.error("Failed to copy path:", error);
+        		alert(`Could not copy the path: ${error.message}`);
+    		}
+	}
+        
+            });
         </script>
     </div>
 
-    <!-- Right Column -->
-    <div
-        style="
-            flex: 1;
-            padding: 10px;
-            background-color: #f8f9fa;
-            border: 1px solid #dee2e6;
-            margin-left: 0;
-            margin-right: 0;
-        "
-    >
-        <p id="params">Select a pixel on the plot.</p>
+    <div style="min-width: 0; box-sizing: border-box; padding: 10px; background-color: #f8f9fa; border: 1px solid #dee2e6;">
+        <div id="params">Select a pixel on the plot.</div>
     </div>
 </div>
 {% endblock %}

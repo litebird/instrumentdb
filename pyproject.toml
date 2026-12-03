@@ -31,6 +31,7 @@ dependencies = [
     "numpy>=2.5,<3",
     "whitenoise>=6.12.0",
     "django-allauth>=65.22.1",
+    "psycopg[binary]>=3.3.9",
 ]
 
 [project.scripts]
